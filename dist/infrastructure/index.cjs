@@ -1,6 +1,6 @@
-require('../errors-CbA6RSpA.cjs');
-const require_performance = require('../performance-9OpjI7jm.cjs');
-const require_infrastructure = require('../infrastructure-cT7daNvF.cjs');
+require('../errors-Cj5NwmZB.cjs');
+const require_performance = require('../performance-CVXz3HqO.cjs');
+const require_infrastructure = require('../infrastructure-aAYMMULx.cjs');
 
 Object.defineProperty(exports, 'FederationErrorBoundaries', {
   enumerable: true,

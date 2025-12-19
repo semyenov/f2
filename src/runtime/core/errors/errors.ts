@@ -556,34 +556,97 @@ export namespace ErrorFactory {
   export const discovery = (message: string, endpoint?: string, cause?: unknown): DiscoveryError =>
     new DiscoveryError(message, endpoint, {}, cause)
 
-  // Common error instances
+  /**
+   * Enhanced error factory with suggestions and context
+   */
+  export const withSuggestion = (
+    baseError: ValidationError | TypeConversionError | EntityResolutionError,
+    suggestion: string
+  ): ValidationError | TypeConversionError | EntityResolutionError => {
+    const enhancedMessage = `${baseError.message}. Suggestion: ${suggestion}`
+    if (baseError._tag === 'ValidationError') {
+      return new ValidationError(
+        enhancedMessage,
+        (baseError as ValidationError).field,
+        (baseError as ValidationError).value,
+        baseError.code,
+        { ...baseError.context, suggestion }
+      )
+    }
+    if (baseError._tag === 'TypeConversionError') {
+      return new TypeConversionError(
+        enhancedMessage,
+        (baseError as TypeConversionError).astType,
+        (baseError as TypeConversionError).field,
+        { ...baseError.context, suggestion },
+        baseError.cause
+      )
+    }
+    return baseError
+  }
+
+  // Common error instances with enhanced messages and suggestions
   export const CommonErrors = {
-    required: (field: string) => validation(`${field} is required`, field),
-    invalid: (field: string, value: unknown) =>
-      validation(`${field} has invalid value`, field, value),
-    subgraphUnavailable: (subgraphId: string) =>
-      federation(`Subgraph ${subgraphId} is unavailable`, subgraphId),
-    entityNotFound: (entityType: string, entityId: string) =>
-      entityResolution(`${entityType} with id ${entityId} not found`, entityType, entityId),
-    fieldNotResolvable: (fieldName: string, parentType: string) =>
-      fieldResolution(
-        `Field ${fieldName} on ${parentType} could not be resolved`,
-        fieldName,
-        parentType
-      ),
-    circuitOpen: (serviceId: string) =>
-      circuitBreaker(`Circuit breaker open for service ${serviceId}`, 'open'),
-    requestTimeout: (timeoutValue: string) =>
-      timeout(`Request timed out after ${timeoutValue}`, timeoutValue),
+    required: (field: string, availableFields?: readonly string[]) => {
+      const message = availableFields && availableFields.length > 0
+        ? `${field} is required. Available fields: ${availableFields.join(', ')}`
+        : `${field} is required`
+      return validation(message, field)
+    },
+    invalid: (field: string, value: unknown, expectedType?: string) => {
+      const message = expectedType
+        ? `${field} has invalid value. Expected type: ${expectedType}, but got: ${typeof value}`
+        : `${field} has invalid value`
+      return validation(message, field, value)
+    },
+    subgraphUnavailable: (subgraphId: string, alternativeSubgraphs?: readonly string[]) => {
+      const message = alternativeSubgraphs && alternativeSubgraphs.length > 0
+        ? `Subgraph ${subgraphId} is unavailable. Alternative subgraphs: ${alternativeSubgraphs.join(', ')}`
+        : `Subgraph ${subgraphId} is unavailable`
+      return federation(message, subgraphId)
+    },
+    entityNotFound: (entityType: string, entityId: string, similarIds?: readonly string[]) => {
+      const message = similarIds && similarIds.length > 0
+        ? `${entityType} with id ${entityId} not found. Similar IDs: ${similarIds.slice(0, 5).join(', ')}`
+        : `${entityType} with id ${entityId} not found`
+      return entityResolution(message, entityType, entityId)
+    },
+    fieldNotResolvable: (fieldName: string, parentType: string, availableFields?: readonly string[]) => {
+      const message = availableFields && availableFields.length > 0
+        ? `Field ${fieldName} on ${parentType} could not be resolved. Available fields: ${availableFields.join(', ')}`
+        : `Field ${fieldName} on ${parentType} could not be resolved`
+      return fieldResolution(message, fieldName, parentType)
+    },
+    circuitOpen: (serviceId: string, retryAfter?: number) => {
+      const message = retryAfter
+        ? `Circuit breaker open for service ${serviceId}. Service will be available after ${retryAfter}ms`
+        : `Circuit breaker open for service ${serviceId}`
+      return circuitBreaker(message, 'open')
+    },
+    requestTimeout: (timeoutValue: string, operation?: string) => {
+      const message = operation
+        ? `Request timed out after ${timeoutValue} during ${operation} operation`
+        : `Request timed out after ${timeoutValue}`
+      return timeout(message, timeoutValue)
+    },
     registrationError: (message: string, serviceId: string, cause?: unknown) =>
       registration(message, serviceId, cause),
     discoveryError: (message: string, endpoint?: string, cause?: unknown) =>
       discovery(message, endpoint, cause),
-    schemaCompositionFailed: (reason: string) =>
-      composition(`Schema composition failed: ${reason}`),
-    unsupportedAstType: (astType: string) =>
-      typeConversion(`Unsupported AST type: ${astType}`, astType),
-    typeConversion: (message: string, astType?: string) => typeConversion(message, astType),
+    schemaCompositionFailed: (reason: string, conflictingTypes?: readonly string[]) => {
+      const message = conflictingTypes && conflictingTypes.length > 0
+        ? `Schema composition failed: ${reason}. Conflicting types: ${conflictingTypes.join(', ')}`
+        : `Schema composition failed: ${reason}`
+      return composition(message)
+    },
+    unsupportedAstType: (astType: string, supportedTypes?: readonly string[]) => {
+      const message = supportedTypes && supportedTypes.length > 0
+        ? `Unsupported AST type: ${astType}. Supported types: ${supportedTypes.join(', ')}`
+        : `Unsupported AST type: ${astType}`
+      return typeConversion(message, astType)
+    },
+    typeConversion: (message: string, astType?: string, field?: string, cause?: unknown) =>
+      typeConversion(message, astType, field, cause),
   }
 }
 

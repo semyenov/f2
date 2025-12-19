@@ -840,7 +840,11 @@ export class FederationEntityBuilder<
             reference[key as keyof TReference] !== undefined
               ? Effect.succeed(reference[key as keyof TReference])
               : Effect.fail(
-                  ErrorFactory.validation(`Missing key field: ${String(key)}`, String(key))
+                  ErrorFactory.validation(
+                    `Missing key field: ${String(key)} in reference. Expected keys: ${this.keyFields.map((k: keyof TSource) => String(k)).join(', ')}`,
+                    String(key),
+                    reference
+                  )
                 )
           )
         )

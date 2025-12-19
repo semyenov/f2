@@ -119,13 +119,73 @@ const MAX_RECURSION_DEPTH = 10 as const
  *
  * @category Schema Processing
  */
+/**
+ * LRU Cache implementation for type conversion caching
+ * 
+ * Maintains a fixed-size cache with least-recently-used eviction policy.
+ * This prevents unbounded memory growth while maintaining performance benefits.
+ */
+class LRUCache<K, V> {
+  private readonly maxSize: number
+  private readonly cache: Map<K, V>
+
+  constructor(maxSize: number) {
+    this.maxSize = maxSize
+    this.cache = new Map()
+  }
+
+  get(key: K): V | undefined {
+    const value = this.cache.get(key)
+    if (value !== undefined) {
+      // Move to end (most recently used)
+      this.cache.delete(key)
+      this.cache.set(key, value)
+    }
+    return value
+  }
+
+  set(key: K, value: V): void {
+    if (this.cache.has(key)) {
+      // Update existing - move to end
+      this.cache.delete(key)
+    } else if (this.cache.size >= this.maxSize) {
+      // Evict least recently used (first item)
+      const firstKey = this.cache.keys().next().value
+      if (firstKey !== undefined) {
+        this.cache.delete(firstKey)
+      }
+    }
+    this.cache.set(key, value)
+  }
+
+  clear(): void {
+    this.cache.clear()
+  }
+
+  get size(): number {
+    return this.cache.size
+  }
+
+  get stats(): { size: number; maxSize: number; hitRate?: number } {
+    return {
+      size: this.cache.size,
+      maxSize: this.maxSize,
+    }
+  }
+
+  keys(): IterableIterator<K> {
+    return this.cache.keys()
+  }
+}
+
 export interface TypeConversionContext {
-  readonly cache: Map<string, GraphQLType>
+  readonly cache: LRUCache<string, GraphQLType>
   readonly isInput: boolean
   readonly scalars: Record<string, GraphQLScalarType>
   readonly depth: number
   readonly maxDepth: number
   readonly strictMode: boolean
+  readonly maxCacheSize: number
 }
 
 /**
@@ -165,15 +225,20 @@ export const createConversionContext = (
   options: {
     readonly maxDepth?: number
     readonly strictMode?: boolean
+    readonly maxCacheSize?: number
   } = {}
-): TypeConversionContext => ({
-  cache: new Map(),
-  isInput,
-  scalars,
-  depth: 0,
-  maxDepth: options.maxDepth ?? MAX_RECURSION_DEPTH,
-  strictMode: options.strictMode ?? true,
-})
+): TypeConversionContext => {
+  const maxCacheSize = options.maxCacheSize ?? 1000 // Default: 1000 entries
+  return {
+    cache: new LRUCache<string, GraphQLType>(maxCacheSize),
+    isInput,
+    scalars,
+    depth: 0,
+    maxDepth: options.maxDepth ?? MAX_RECURSION_DEPTH,
+    strictMode: options.strictMode ?? true,
+    maxCacheSize,
+  }
+}
 
 /**
  * Schema to GraphQL Type Conversion Pipeline
@@ -221,10 +286,12 @@ export namespace ASTConversion {
     readonly size: number
     readonly maxSize: number
     readonly keys: readonly string[]
+    readonly stats: { size: number; maxSize: number; hitRate?: number }
   } => ({
     size: context.cache.size,
-    maxSize: Infinity, // Cache grows unbounded (could be enhanced with LRU)
+    maxSize: context.maxCacheSize,
     keys: Array.from(context.cache.keys()),
+    stats: context.cache.stats,
   })
 
   /**
@@ -290,7 +357,7 @@ export namespace ASTConversion {
     ) {
       // This is an optional schema - extract the underlying type
       return pipe(
-        schemaToGraphQLType(Schema.make(ast.type) as Schema.Schema.Any, context),
+        schemaToGraphQLType(Schema.make(ast.type), context),
         Effect.map(type => {
           // If optional, return nullable type (GraphQL types are nullable by default)
           // If required, wrap in GraphQLNonNull
