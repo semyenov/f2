@@ -1,12 +1,11 @@
 {
   "lockfileVersion": 1,
+  "configVersion": 0,
   "workspaces": {
     "": {
       "name": "@cqrs/federation",
       "dependencies": {
         "@graphql-inspector/core": "^6.2.1",
-        "@pulumi/kubernetes": "^4.23.0",
-        "@pulumi/pulumi": "^3.191.0",
         "commander": "^12.0.0",
         "dataloader": "^2.2.3",
         "effect": "^3.17.9",
@@ -33,6 +32,10 @@
         "typedoc": "^0.28.11",
         "typescript": "^5.9.2",
         "vitest": "^3.2.4",
+      },
+      "optionalDependencies": {
+        "@pulumi/kubernetes": "^4.23.0",
+        "@pulumi/pulumi": "^3.191.0",
       },
       "peerDependencies": {
         "graphql": "^16.11.0",

@@ -1,9 +1,9 @@
 import { CompositionError, ErrorFactory, FederationError, ValidationError } from "./types-Brxe7v0c.cjs";
-import { FederationEntityBuilder, createEntityBuilder, toFederationEntity } from "./index-D_dcpPCt.cjs";
-import { index_d_exports as index_d_exports$3 } from "./index-_RKJYjl2.cjs";
+import { FederationEntityBuilder, createEntityBuilder, toFederationEntity } from "./index-Bpua-1F1.cjs";
+import { index_d_exports as index_d_exports$3 } from "./index-CyaFDVsH.cjs";
 import { SubgraphManagement } from "./subgraph-DSTNCpMm.cjs";
 import { FederationErrorBoundaries, PerformanceOptimizations } from "./performance-BD72JkEP.cjs";
-import { index_d_exports } from "./index-AoqJ4J9o.cjs";
+import { index_d_exports } from "./index-DZUs3Erf.cjs";
 import { FederationComposer, index_d_exports as index_d_exports$1 } from "./index-ClX62G1Q.cjs";
 import { index_d_exports as index_d_exports$2 } from "./index-D1eqwFSd.cjs";
 

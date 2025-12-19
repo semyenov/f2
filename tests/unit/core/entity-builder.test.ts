@@ -1,6 +1,7 @@
 import { createEntityBuilder } from '@runtime/core'
 import * as Effect from 'effect/Effect'
 import * as Schema from 'effect/Schema'
+import { GraphQLID, GraphQLString, GraphQLInt, GraphQLFloat } from 'graphql'
 import { describe, expect, it } from 'vitest'
 
 describe('FederationEntityBuilder', () => {
@@ -18,6 +19,58 @@ describe('FederationEntityBuilder', () => {
     expect((entity).typename).toBe('User')
     expect((entity).keys).toEqual([{ field: 'id', isComposite: false, type: expect.any(Object) }])
     expect((entity).schema).toBe(UserSchema)
+  })
+
+  it('should generate proper GraphQL types for String key fields', async () => {
+    const StringKeySchema = Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+    })
+
+    const builder = createEntityBuilder('StringKey', StringKeySchema, ['id'])
+    const entityEffect = builder.build()
+    const entity = await Effect.runPromise(entityEffect)
+
+    expect(entity.keys).toHaveLength(1)
+    expect(entity.keys[0]?.field).toBe('id')
+    // The type should be GraphQLString (or GraphQLID as fallback)
+    expect(entity.keys[0]?.type).toBeDefined()
+    expect([GraphQLString, GraphQLID]).toContain(entity.keys[0]?.type)
+  })
+
+  it('should generate proper GraphQL types for Int key fields', async () => {
+    const IntKeySchema = Schema.Struct({
+      id: Schema.Int,
+      value: Schema.Number,
+    })
+
+    const builder = createEntityBuilder('IntKey', IntKeySchema, ['id'])
+    const entityEffect = builder.build()
+    const entity = await Effect.runPromise(entityEffect)
+
+    expect(entity.keys).toHaveLength(1)
+    expect(entity.keys[0]?.field).toBe('id')
+    // The type should be GraphQLInt (or GraphQLID as fallback)
+    expect(entity.keys[0]?.type).toBeDefined()
+    expect([GraphQLInt, GraphQLID]).toContain(entity.keys[0]?.type)
+  })
+
+  it('should generate proper GraphQL types for composite keys', async () => {
+    const CompositeKeySchema = Schema.Struct({
+      id: Schema.String,
+      version: Schema.Int,
+      data: Schema.String,
+    })
+
+    const builder = createEntityBuilder('CompositeKey', CompositeKeySchema, ['id', 'version'])
+    const entityEffect = builder.build()
+    const entity = await Effect.runPromise(entityEffect)
+
+    expect(entity.keys).toHaveLength(2)
+    expect(entity.keys[0]?.isComposite).toBe(true)
+    expect(entity.keys[1]?.isComposite).toBe(true)
+    expect(entity.keys[0]?.type).toBeDefined()
+    expect(entity.keys[1]?.type).toBeDefined()
   })
 
   it('should add shareable field directive', async () => {

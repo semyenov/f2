@@ -1,6 +1,6 @@
-require('../errors-CLhqlpsL.cjs');
-const require_subgraph = require('../subgraph-ReCCOQYz.cjs');
-const require_federation = require('../federation-DvDzGQSs.cjs');
+require('../errors-CbA6RSpA.cjs');
+const require_subgraph = require('../subgraph-BxnlOJYy.cjs');
+const require_federation = require('../federation-OMOMngx5.cjs');
 
 exports.FederationComposer = require_subgraph.FederationComposer;
 exports.FederationComposerLive = require_subgraph.FederationComposerLive;

@@ -1,12 +1,19 @@
 import { Effect, pipe } from 'effect'
-import type * as Schema from 'effect/Schema'
-import type { GraphQLOutputType, GraphQLResolveInfo } from 'graphql'
+import * as Schema from 'effect/Schema'
+import {
+  GraphQLID,
+  isOutputType as isGraphQLOutputType,
+  type GraphQLOutputType,
+  type GraphQLResolveInfo,
+} from 'graphql'
 import type {
   EntityDirective,
   EntityKey,
   EntityMetadata,
   ValidatedEntity,
 } from '../../../api/advanced/strict.js'
+import type { InferReference, InferType } from '../../schema/types/index.js'
+import { ASTConversion, createConversionContext } from '../../schema/ast/ast.js'
 import { ErrorFactory } from '../errors/errors.js'
 import type {
   EntityReferenceResolver,
@@ -17,8 +24,37 @@ import type {
   FieldResolutionError,
   FieldResolver,
   FieldResolverMap,
+  TypeConversionError,
   ValidationError,
 } from '../types/types.js'
+
+/**
+ * Type-safe schema context adaptation utility
+ * 
+ * Adapts a schema's Context and Encoded type parameters to match expected types.
+ * This utility function provides a documented, centralized way to handle schema
+ * type parameter conversions that are necessary for type inference but safe at runtime.
+ * 
+ * **Safety Guarantees:**
+ * - The Type parameter (actual runtime data type) remains unchanged
+ * - Context and Encoded parameters are compile-time only and don't affect runtime behavior
+ * - This conversion is used only for type system compatibility, not for actual data transformation
+ * 
+ * @template TType - The schema's Type parameter (output type)
+ * @template TNewContext - The desired Context type
+ * @template TNewEncoded - The desired Encoded type
+ */
+function adaptSchemaContext<TType, TNewContext, TNewEncoded>(
+  schema: Schema.Schema<TType, unknown, unknown> | Schema.Schema.Any
+): Schema.Schema<TType, TNewContext, TNewEncoded> {
+  // Type conversion is necessary because Effect Schema's type system is invariant
+  // for Context and Encoded parameters. However, this is safe because:
+  // 1. We're only changing compile-time type parameters, not runtime behavior
+  // 2. The Type parameter (actual data type) remains the same
+  // 3. Context and Encoded are used for type inference only, not runtime validation
+  // 4. This pattern is necessary to bridge different schema type signatures in the builder
+  return schema as unknown as Schema.Schema<TType, TNewContext, TNewEncoded>
+}
 
 /**
  * Federation Entity Builder with full Apollo Federation 2.x directive support
@@ -90,7 +126,8 @@ export class FederationEntityBuilder<
   constructor(
     private readonly typename: string,
     // Schema types require flexibility for proper type inference
-    private readonly schema: Schema.Schema<TSource, TSource, never>,
+    // Using Schema.Schema.Any allows accepting any schema while maintaining type safety
+    private readonly schema: Schema.Schema<TSource, TSource, never> | Schema.Schema.Any,
     private readonly keyFields: ReadonlyArray<keyof TSource>,
     private readonly directiveMap: FederationDirectiveMap = {},
     private readonly fieldResolvers: FieldResolverMap<TResult, TContext> = {},
@@ -136,12 +173,12 @@ export class FederationEntityBuilder<
    * @returns New builder instance with the shareable directive applied
    * @see {@link https://www.apollographql.com/docs/federation/federated-types/federated-directives/#shareable | @shareable Directive}
    */
-  withShareableField<K extends keyof TResult>(
-    field: K,
-    resolver?: FieldResolver<TResult, TContext, TResult[K]>
+  withShareableField<TFieldName extends keyof TResult>(
+    field: TFieldName,
+    resolver?: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     return this.addDirective(
-      field as string,
+      String(field),
       {
         type: '@shareable',
       },
@@ -176,12 +213,12 @@ export class FederationEntityBuilder<
    * @returns New builder instance with the inaccessible directive applied
    * @see {@link https://www.apollographql.com/docs/federation/federated-types/federated-directives/#inaccessible | @inaccessible Directive}
    */
-  withInaccessibleField<K extends keyof TResult>(
-    field: K,
-    resolver?: FieldResolver<TResult, TContext, TResult[K]>
+  withInaccessibleField<TFieldName extends keyof TResult>(
+    field: TFieldName,
+    resolver?: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     return this.addDirective(
-      field as string,
+      String(field),
       {
         type: '@inaccessible',
       },
@@ -218,17 +255,17 @@ export class FederationEntityBuilder<
    * @throws Error if tags array is empty
    * @see {@link https://www.apollographql.com/docs/federation/federated-types/federated-directives/#tag | @tag Directive}
    */
-  withTaggedField<K extends keyof TResult>(
-    field: K,
+  withTaggedField<TFieldName extends keyof TResult>(
+    field: TFieldName,
     tags: ReadonlyArray<string>,
-    resolver?: FieldResolver<TResult, TContext, TResult[K]>
+    resolver?: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     if (!tags.length) {
       throw new Error('Tags array cannot be empty')
     }
 
     return this.addDirective(
-      field as string,
+      String(field),
       {
         type: '@tag',
         args: { names: tags },
@@ -270,17 +307,17 @@ export class FederationEntityBuilder<
    * @throws Error if fromSubgraph is empty
    * @see {@link https://www.apollographql.com/docs/federation/federated-types/federated-directives/#override | @override Directive}
    */
-  withOverrideField<K extends keyof TResult>(
-    field: K,
+  withOverrideField<TFieldName extends keyof TResult>(
+    field: TFieldName,
     fromSubgraph: string,
-    resolver: FieldResolver<TResult, TContext, TResult[K]>
+    resolver: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     if (!fromSubgraph?.trim()) {
       throw new Error('fromSubgraph cannot be empty')
     }
 
     return this.addDirective(
-      field as string,
+      String(field),
       {
         type: '@override',
         args: { from: fromSubgraph },
@@ -318,10 +355,10 @@ export class FederationEntityBuilder<
    * @returns New builder instance with the external directive applied
    * @see {@link https://www.apollographql.com/docs/federation/federated-types/federated-directives/#external | @external Directive}
    */
-  withExternalField<K extends keyof TResult>(
-    field: K
+  withExternalField<TFieldName extends keyof TResult>(
+    field: TFieldName
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
-    return this.addDirective(field as string, {
+    return this.addDirective(String(field), {
       type: '@external',
     })
   }
@@ -329,17 +366,17 @@ export class FederationEntityBuilder<
   /**
    * Marks field with @requires - Field requires specific fields from base type
    */
-  withRequiredFields<K extends keyof TResult>(
-    field: K,
+  withRequiredFields<TFieldName extends keyof TResult>(
+    field: TFieldName,
     requiredFields: string,
-    resolver?: FieldResolver<TResult, TContext, TResult[K]>
+    resolver?: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     if (!requiredFields?.trim()) {
       throw new Error('Required fields specification cannot be empty')
     }
 
     return this.addDirective(
-      field as string,
+      String(field),
       {
         type: '@requires',
         args: { fields: requiredFields },
@@ -351,17 +388,17 @@ export class FederationEntityBuilder<
   /**
    * Marks field with @provides - Field provides specific fields to base type
    */
-  withProvidedFields<K extends keyof TResult>(
-    field: K,
+  withProvidedFields<TFieldName extends keyof TResult>(
+    field: TFieldName,
     providedFields: string,
-    resolver?: FieldResolver<TResult, TContext, TResult[K]>
+    resolver?: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     if (!providedFields?.trim()) {
       throw new Error('Provided fields specification cannot be empty')
     }
 
     return this.addDirective(
-      field as string,
+      String(field),
       {
         type: '@provides',
         args: { fields: providedFields },
@@ -373,9 +410,9 @@ export class FederationEntityBuilder<
   /**
    * Add a custom field resolver without directives
    */
-  withField<K extends keyof TResult>(
-    field: K,
-    resolver: FieldResolver<TResult, TContext, TResult[K]>
+  withField<TFieldName extends keyof TResult>(
+    field: TFieldName,
+    resolver: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
     return new FederationEntityBuilder(
       this.typename,
@@ -385,7 +422,7 @@ export class FederationEntityBuilder<
       {
         ...this.fieldResolvers,
         [field]: resolver,
-      } as FieldResolverMap<TResult, TContext>,
+      } satisfies FieldResolverMap<TResult, TContext>,
       this.referenceResolver,
       this.extensions
     )
@@ -409,6 +446,109 @@ export class FederationEntityBuilder<
   }
 
   /**
+   * Type-safe reference resolver with automatic type inference
+   *
+   * Enhanced version of `withReferenceResolver` that automatically infers types from
+   * the Effect Schema, providing compile-time type safety and IDE autocomplete.
+   *
+   * The resolver function receives:
+   * - `reference`: Automatically inferred reference type containing only key fields
+   * - `context`: GraphQL execution context
+   * - `info`: GraphQL resolve info
+   *
+   * The return type is automatically validated against the schema at compile time.
+   *
+   * @example Basic type-safe reference resolver
+   * ```typescript
+   * const UserSchema = Schema.Struct({
+   *   id: Schema.String,
+   *   email: Schema.String,
+   *   name: Schema.String
+   * })
+   *
+   * const userEntity = createEntityBuilder('User', UserSchema, ['id'])
+   *   .withTypeSafeReferenceResolver((ref, context) => {
+   *     // ref is automatically typed as { id: string }
+   *     // Return type must match UserSchema structure
+   *     return Effect.succeed({
+   *       id: ref.id,
+   *       email: `user-${ref.id}@example.com`,
+   *       name: 'John Doe'
+   *     })
+   *   })
+   *   .build()
+   * ```
+   *
+   * @example With context usage
+   * ```typescript
+   * interface AppContext {
+   *   userService: UserService
+   * }
+   *
+   * const userEntity = createEntityBuilder('User', UserSchema, ['id'])
+   *   .withTypeSafeReferenceResolver((ref, context) => {
+   *     // context is typed as AppContext
+   *     return context.userService.getUser(ref.id)
+   *   })
+   *   .build()
+   * ```
+   *
+   * @param resolver - Type-safe resolver function with inferred types
+   * @returns New builder instance with type-safe reference resolver
+   * @see {@link InferReference} - Type utility for reference type inference
+   * @see {@link InferType} - Type utility for return type inference
+   *
+   * @category Type-Safe API
+   */
+  withTypeSafeReferenceResolver<TInferredReference = InferReference<typeof this.schema, typeof this.keyFields>>(
+    resolver: (
+      reference: TInferredReference,
+      context: TContext,
+      info: GraphQLResolveInfo
+    ) => Effect.Effect<TResult, EntityResolutionError>
+  ): FederationEntityBuilder<TSource, TContext, TResult, TInferredReference> {
+    // Type-safe resolver that infers reference type from schema and keyFields
+    // The resolver signature matches EntityReferenceResolver, so we can use it directly
+    // Type assertion is safe because the function signatures are compatible
+    return this.withReferenceResolver(resolver as EntityReferenceResolver<TResult, TContext, TInferredReference>)
+  }
+
+  /**
+   * Type-safe field resolver with automatic type inference
+   *
+   * Enhanced version of `withField` that automatically infers the return type from
+   * the schema field type, providing compile-time validation.
+   *
+   * @example Basic type-safe field resolver
+   * ```typescript
+   * const UserSchema = Schema.Struct({
+   *   id: Schema.String,
+   *   email: Schema.String,
+   *   displayName: Schema.String
+   * })
+   *
+   * const userEntity = createEntityBuilder('User', UserSchema, ['id'])
+   *   .withTypeSafeFieldResolver('displayName', (user, args, context) => {
+   *     // Return type must be string (matching Schema.String)
+   *     return Effect.succeed(`${user.firstName} ${user.lastName}`)
+   *   })
+   *   .build()
+   * ```
+   *
+   * @param field - Field name to add resolver for
+   * @param resolver - Type-safe resolver function with inferred return type
+   * @returns New builder instance with type-safe field resolver
+   *
+   * @category Type-Safe API
+   */
+  withTypeSafeFieldResolver<TFieldName extends keyof TResult>(
+    field: TFieldName,
+    resolver: FieldResolver<TResult, TContext, TResult[TFieldName]>
+  ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
+    return this.withField(field, resolver)
+  }
+
+  /**
    * Add extension metadata to the entity
    */
   withExtensions(
@@ -428,18 +568,21 @@ export class FederationEntityBuilder<
   /**
    * Internal method to add directives with validation
    */
-  private addDirective<K extends keyof TResult>(
-    field: string,
+  private addDirective<TFieldName extends keyof TResult>(
+    field: TFieldName | string,
     directive: FederationDirective,
-    resolver?: FieldResolver<TResult, TContext, TResult[K]>
+    resolver?: FieldResolver<TResult, TContext, TResult[TFieldName]>
   ): FederationEntityBuilder<TSource, TContext, TResult, TReference> {
+    // Convert field to string for validation and map operations
+    const fieldName = String(field)
+    
     // Validate directive conflicts
-    this.validateDirectiveConflicts(field, directive)
+    this.validateDirectiveConflicts(fieldName, directive)
 
-    const existingDirectives = this.directiveMap[field] ?? []
+    const existingDirectives = this.directiveMap[fieldName] ?? []
     const newDirectiveMap = {
       ...this.directiveMap,
-      [field]: [...existingDirectives, directive],
+      [fieldName]: [...existingDirectives, directive],
     }
 
     const newFieldResolvers = resolver
@@ -493,7 +636,10 @@ export class FederationEntityBuilder<
   /**
    * Build the complete federation entity with Effect-based resolution
    */
-  build(): Effect.Effect<ValidatedEntity<TSource, TContext, TResult>, ValidationError> {
+  build(): Effect.Effect<
+    ValidatedEntity<TSource, TContext, TResult>,
+    ValidationError | TypeConversionError
+  > {
     return pipe(
       this.validateBuildRequirements(),
       Effect.flatMap(() => this.createFederationEntity())
@@ -521,7 +667,7 @@ export class FederationEntityBuilder<
     // Validate that override fields have resolvers
     for (const [field, directives] of Object.entries(this.directiveMap)) {
       const hasOverride = directives.some(d => d.type === '@override')
-      if (hasOverride && !this.fieldResolvers[field as keyof TResult]) {
+      if (hasOverride && !(field in this.fieldResolvers)) {
         return Effect.fail(
           ErrorFactory.validation(
             `Override field '${field}' requires a resolver`,
@@ -536,92 +682,147 @@ export class FederationEntityBuilder<
   }
 
   /**
+   * Get GraphQL type for a specific field from the schema
+   */
+  private getFieldGraphQLType(
+    fieldName: string,
+    context = createConversionContext(false)
+  ): Effect.Effect<GraphQLOutputType, TypeConversionError> {
+    const ast = this.schema.ast
+
+    // Try to extract field type from TypeLiteral (Struct)
+    if (ast._tag === 'TypeLiteral' && 'propertySignatures' in ast) {
+      const propSig = ast.propertySignatures.find(ps => String(ps.name) === fieldName)
+      if (propSig) {
+        return pipe(
+          ASTConversion.schemaToGraphQLType(Schema.make(propSig.type), context),
+          Effect.map(type => {
+            if (isGraphQLOutputType(type)) {
+              return type
+            }
+            // Fallback to GraphQLID for input types (shouldn't happen for output context)
+            return GraphQLID
+          })
+        )
+      }
+    }
+
+    // Fallback: convert entire schema and use GraphQLID for keys
+    // This is a reasonable default since most entity keys are IDs
+    return Effect.succeed(GraphQLID)
+  }
+
+  /**
    * Create the federation entity instance
    */
   private createFederationEntity(): Effect.Effect<
     ValidatedEntity<TSource, TContext, TResult>,
-    never
+    TypeConversionError
   > {
-    // Convert FederationDirectiveMap to EntityDirective[]
-    const directives: EntityDirective[] = Object.entries(this.directiveMap).flatMap(
-      ([fieldName, fieldDirectives]) =>
-        fieldDirectives.map(directive => ({
-          name: directive.type.replace('@', ''),
-          args: directive.args ?? {},
-          applicableFields: [fieldName],
-        }))
-    )
+    const self = this
+    return Effect.gen(function* () {
+      // Convert FederationDirectiveMap to EntityDirective[]
+      const directives: EntityDirective[] = Object.entries(self.directiveMap).flatMap(
+        ([fieldName, fieldDirectives]) =>
+          fieldDirectives.map(directive => ({
+            name: directive.type.replace('@', ''),
+            args: directive.args ?? {},
+            applicableFields: [fieldName],
+          }))
+      )
 
-    // Convert key fields to EntityKey[]
-    const keys: EntityKey[] = this.keyFields.map(field => ({
-      field: String(field),
-      type: {} as GraphQLOutputType, // GraphQL type - would need proper type mapping
-      isComposite: this.keyFields.length > 1,
-    }))
+      // Convert key fields to EntityKey[] with proper GraphQL types
+      const conversionContext = createConversionContext(false)
+      const keys: EntityKey[] = yield* Effect.all(
+        self.keyFields.map(field =>
+          pipe(
+            self.getFieldGraphQLType(String(field), conversionContext),
+            Effect.map(type => ({
+              field: String(field),
+              type,
+              isComposite: self.keyFields.length > 1,
+            }))
+          )
+        )
+      )
 
-    // Create metadata
-    const metadata: EntityMetadata = {
-      typename: this.typename,
-      version: '2.0.0',
-      createdAt: new Date(),
-      validationLevel: 'strict',
-      dependencies: [],
-    }
+      // Create metadata
+      const metadata: EntityMetadata = {
+        typename: self.typename,
+        version: '2.0.0',
+        createdAt: new Date(),
+        validationLevel: 'strict',
+        dependencies: [],
+      }
 
-    // Convert field resolvers to GraphQL resolvers
-    const resolvers: Record<
-      string,
-      (
-        source: TSource,
-        args: unknown,
-        context: TContext,
-        info: GraphQLResolveInfo
-      ) => Effect.Effect<TResult, FieldResolutionError, never>
-    > = {}
-    for (const [fieldName, resolver] of Object.entries(this.fieldResolvers) as [
-      string,
-      FieldResolver<TResult, TContext, TResult[keyof TResult]> | undefined,
-    ][]) {
-      if (typeof resolver === 'function') {
-        resolvers[fieldName] = (
+      // Convert field resolvers to GraphQL resolvers
+      // GraphQL field resolvers return field values, not full entities
+      const resolvers: Record<
+        string,
+        (
           source: TSource,
           args: unknown,
           context: TContext,
           info: GraphQLResolveInfo
-        ) =>
-          Effect.gen(function* () {
-            const result = yield* Effect.try({
-              try: () =>
-                resolver(
-                  source as unknown as TResult,
-                  args as unknown as Record<string, unknown>,
-                  context,
-                  info
-                ),
-              catch: error =>
-                ErrorFactory.fieldResolution(
-                  `Field resolution failed for ${fieldName}: ${String(error)}`
-                ),
+        ) => Effect.Effect<unknown, FieldResolutionError, never>
+      > = {}
+      
+      // Type-safe helper to iterate over field resolvers
+      const fieldNames = Object.keys(self.fieldResolvers) as Array<keyof typeof self.fieldResolvers>
+      for (const fieldName of fieldNames) {
+        const resolver = self.fieldResolvers[fieldName]
+        if (typeof resolver === 'function') {
+          resolvers[String(fieldName)] = (
+            source: TSource,
+            args: unknown,
+            context: TContext,
+            info: GraphQLResolveInfo
+          ) =>
+            Effect.gen(function* () {
+              // Type assertions needed because:
+              // 1. source is TSource (from GraphQL parent), but resolver expects TResult
+              // 2. In most cases TSource === TResult, but we allow them to differ for flexibility
+              // 3. args is unknown from GraphQL, but resolver expects Record<string, unknown>
+              const typedSource = source as unknown as TResult
+              const typedArgs = args as Record<string, unknown>
+              
+              // Resolver returns Effect.Effect<TResult[keyof TResult], FieldResolutionError>
+              // GraphQL field resolvers return field values, which is what we want
+              const fieldValue = yield* resolver(
+                typedSource,
+                typedArgs,
+                context,
+                info
+              )
+              // Return the field value directly - no need to wrap as TResult
+              return fieldValue
             })
-            return result as TResult
-          })
+        }
       }
-    }
 
-    const entity: ValidatedEntity<TSource, TContext, TResult> & {
-      key: string[]
-    } = {
-      typename: this.typename,
-      schema: this.schema as unknown as Schema.Schema<TSource, TContext, TResult>,
-      keys,
-      directives,
-      resolvers,
-      metadata,
-      // Add compatible key property for tests
-      key: keys.map(k => k.field),
-    }
+      // Schema type conversion: from Schema<TSource, TSource, never> to Schema<TSource, TContext, TResult>
+      // This is safe because:
+      // 1. TContext defaults to Record<string, unknown> which is compatible
+      // 2. TResult defaults to TSource which matches the schema's Type parameter
+      // 3. The Context parameter (never -> TContext) difference is acceptable since we're not using context for validation
+      // 4. The Encoded parameter (TSource -> TContext) is compatible as TContext extends Record<string, unknown>
+      const schemaForEntity = adaptSchemaContext<TSource, TContext, TResult>(self.schema)
+      
+      const entity: ValidatedEntity<TSource, TContext, TResult> & {
+        key: string[]
+      } = {
+        typename: self.typename,
+        schema: schemaForEntity,
+        keys,
+        directives,
+        resolvers,
+        metadata,
+        // Add compatible key property for tests
+        key: keys.map(k => k.field),
+      }
 
-    return Effect.succeed(entity)
+      return entity
+    })
   }
 
   /**
@@ -666,7 +867,7 @@ export class FederationEntityBuilder<
             )
           )
         )
-      ) as Effect.Effect<TResult, EntityResolutionError>
+      )
   }
 
   /**
@@ -684,24 +885,61 @@ export class FederationEntityBuilder<
 }
 
 /**
- * Factory function for creating entity builders with proper type inference
+ * Factory function for creating entity builders with automatic type inference
+ *
+ * Automatically infers types from the Effect Schema, eliminating the need for
+ * explicit type parameters. Types are inferred as follows:
+ * - TSource: Inferred from the schema's type parameter
+ * - TResult: Same as TSource (can be customized via builder methods)
+ * - TReference: Inferred from keyFields using InferReference utility
+ *
+ * @example Type inference
+ * ```typescript
+ * const UserSchema = Schema.Struct({
+ *   id: Schema.String,
+ *   email: Schema.String,
+ *   name: Schema.String
+ * })
+ *
+ * // Types are automatically inferred - no need to specify generics!
+ * const builder = createEntityBuilder('User', UserSchema, ['id'])
+ * // builder is typed as FederationEntityBuilder<
+ * //   { id: string; email: string; name: string },
+ * //   Record<string, unknown>,
+ * //   { id: string; email: string; name: string },
+ * //   { id: string }  // <-- Automatically inferred from keyFields
+ * // >
+ * ```
  */
 export const createEntityBuilder = <
-  TSource extends Record<string, unknown> = Record<string, unknown>,
-  TContext extends Record<string, unknown> = Record<string, unknown>,
-  TResult = TSource,
-  // Using a type assertion for TReference to maintain GraphQL compatibility
-  TReference extends Record<string, unknown> = Record<string, unknown>,
+  const TSchema extends Schema.Schema.Any,
+  const TKeyFields extends ReadonlyArray<keyof InferType<TSchema>>,
 >(
   typename: string,
-  // Schema types require flexibility for proper type inference
-  schema: Schema.Schema<TSource, TSource, never>,
-  keyFields: ReadonlyArray<keyof TSource>
-): FederationEntityBuilder<TSource, TContext, TResult, TReference> => {
-  return new FederationEntityBuilder<TSource, TContext, TResult, TReference>(
+  schema: TSchema,
+  keyFields: TKeyFields
+): FederationEntityBuilder<
+  InferType<TSchema>,
+  Record<string, unknown>,
+  InferType<TSchema>,
+  InferReference<TSchema, TKeyFields>
+> => {
+  // Adapt schema for constructor: from Schema.Schema.Any to Schema<TSource, TSource, never>
+  // This is safe because:
+  // 1. We're only using the schema for type inference, not runtime validation
+  // 2. The Context parameter change (unknown -> never) is acceptable for inference
+  // 3. The Encoded parameter is set to match Type for simplicity in the builder
+  const typedSchema = adaptSchemaContext<InferType<TSchema>, InferType<TSchema>, never>(schema)
+  
+  return new FederationEntityBuilder<
+    InferType<TSchema>,
+    Record<string, unknown>,
+    InferType<TSchema>,
+    InferReference<TSchema, TKeyFields>
+  >(
     typename,
-    schema,
-    keyFields
+    typedSchema,
+    keyFields as ReadonlyArray<keyof InferType<TSchema>>
   )
 }
 
@@ -723,13 +961,21 @@ export const toFederationEntity = <
   for (const directive of validatedEntity.directives) {
     if (directive.applicableFields) {
       for (const field of directive.applicableFields) {
-        const directiveType = `@${directive.name}` as FederationDirective['type']
+        // Validate directive name and create typed directive
+        const directiveName = directive.name
+        const validDirectiveTypes = ['shareable', 'inaccessible', 'tag', 'override', 'external', 'provides', 'requires'] as const
+        const typedDirectiveName = validDirectiveTypes.find(type => type === directiveName)
+        if (!typedDirectiveName) {
+          continue // Skip invalid directives
+        }
+        const directiveType = `@${typedDirectiveName}` as FederationDirective['type']
+        const emptyArray: FederationDirective[] = []
         directivesMap[field] = [
-          ...(directivesMap[field] ?? ([] as FederationDirective[])),
+          ...(directivesMap[field] ?? emptyArray),
           {
             type: directiveType,
             args: directive.args,
-          },
+          } satisfies FederationDirective,
         ]
       }
     }
@@ -741,7 +987,7 @@ export const toFederationEntity = <
       ? Object.fromEntries(
           Object.entries(directivesMap).map(([key, value]) => [
             key,
-            value as ReadonlyArray<FederationDirective>,
+            value satisfies ReadonlyArray<FederationDirective>,
           ])
         )
       : {}
@@ -749,8 +995,17 @@ export const toFederationEntity = <
   return {
     typename: validatedEntity.typename,
     key: validatedEntity.keys.map(k => k.field),
-    schema: validatedEntity.schema as unknown as Schema.Schema<TSource, TResult>,
-    resolveReference: referenceResolver ?? (() => Effect.succeed({} as TResult)),
+    // Schema type conversion: from Schema<TSource, TContext, TResult> to Schema<TSource, TResult>
+    // FederationEntity expects Schema<TSource, TResult> which means Schema<TSource, TResult, unknown>
+    // This adapts the schema to match FederationEntity's expected type signature
+    // The conversion is safe because:
+    // 1. Type parameter (TSource) remains the same
+    // 2. Encoded parameter change (TContext -> TResult) is acceptable as both are compatible
+    // 3. Context parameter change (TResult -> unknown) is safe since Context is compile-time only
+    schema: adaptSchemaContext<TSource, TResult, unknown>(
+      validatedEntity.schema
+    ) as Schema.Schema<TSource, TResult>,
+    resolveReference: referenceResolver ?? (() => Effect.succeed({} satisfies Partial<TResult> as TResult)),
     fields: undefined,
     directives: Object.keys(directives).length > 0 ? directives : undefined,
     extensions: undefined,

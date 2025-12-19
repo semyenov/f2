@@ -11,7 +11,7 @@ describe('AST Conversion Simple Tests', () => {
       const context = createConversionContext()
       
       const result = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(schema as Schema.Schema<unknown>, context)
+        ASTConversion.schemaToGraphQLType(schema, context)
       )
       
       expect(result).toBe(GraphQLString)
@@ -22,7 +22,7 @@ describe('AST Conversion Simple Tests', () => {
       const context = createConversionContext()
       
       const result = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(schema as Schema.Schema<unknown>, context)
+        ASTConversion.schemaToGraphQLType(schema, context)
       )
       
       expect(result).toBe(GraphQLFloat)
@@ -33,18 +33,21 @@ describe('AST Conversion Simple Tests', () => {
       const context = createConversionContext()
       
       const result = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(schema as Schema.Schema<unknown>, context)
+        ASTConversion.schemaToGraphQLType(schema, context)
       )
       
       expect(result).toBe(GraphQLBoolean)
     })
 
     it('should handle optional fields', async () => {
-      const schema = Schema.optional(Schema.String)
+      // Schema.optional() returns a PropertySignatureDeclaration type, not Schema.Schema.Any
+      // schemaToGraphQLType now properly handles optional types at runtime
+      const optionalSchema = Schema.optional(Schema.String)
       const context = createConversionContext()
       
+      // Type assertion needed for TypeScript, but runtime handles optional types correctly
       const result = await Effect.runPromise(
-        Effect.either(ASTConversion.schemaToGraphQLType(schema as unknown as Schema.Schema<unknown>, context))
+        Effect.either(ASTConversion.schemaToGraphQLType(optionalSchema as unknown as Schema.Schema.Any, context))
       )
       
       // Optional handling may vary, just check it doesn't fail
@@ -62,7 +65,7 @@ describe('AST Conversion Simple Tests', () => {
       const context = createConversionContext()
       
       const result = await Effect.runPromise(
-        Effect.either(ASTConversion.schemaToGraphQLType(UserSchema as Schema.Schema<unknown>, context))
+        Effect.either(ASTConversion.schemaToGraphQLType(UserSchema, context))
       )
       
       expect(result._tag).toBe('Right')
@@ -77,7 +80,7 @@ describe('AST Conversion Simple Tests', () => {
       const context = createConversionContext()
       
       const result = await Effect.runPromise(
-        Effect.either(ASTConversion.schemaToGraphQLType(schema as Schema.Schema<unknown>, context))
+        Effect.either(ASTConversion.schemaToGraphQLType(schema, context))
       )
       
       expect(result._tag).toBe('Right')
@@ -90,10 +93,10 @@ describe('AST Conversion Simple Tests', () => {
   describe('Parallel Conversions', () => {
     it('should convert multiple schemas in parallel', async () => {
       const schemas = [
-        { name: 'String', schema: Schema.String as Schema.Schema<unknown> },
-        { name: 'Number', schema: Schema.Number as Schema.Schema<unknown> },
-        { name: 'Boolean', schema: Schema.Boolean as Schema.Schema<unknown> }
-      ]
+        { name: 'String', schema: Schema.String },
+        { name: 'Number', schema: Schema.Number },
+        { name: 'Boolean', schema: Schema.Boolean }
+      ] as const
       
       const context = createConversionContext()
       
@@ -108,9 +111,9 @@ describe('AST Conversion Simple Tests', () => {
 
     it('should handle errors in parallel conversion', async () => {
       const schemas = [
-        { name: 'Valid', schema: Schema.String as Schema.Schema<unknown> },
-        { name: 'Never', schema: Schema.Never as unknown as Schema.Schema<unknown> } // This should fail
-      ]
+        { name: 'Valid', schema: Schema.String },
+        { name: 'Never', schema: Schema.Never as unknown as Schema.Schema.Any } // This should fail
+      ] as const
       
       const context = createConversionContext()
       
@@ -130,16 +133,16 @@ describe('AST Conversion Simple Tests', () => {
           schema: Schema.Struct({
             id: Schema.String,
             name: Schema.String
-          }) as Schema.Schema<unknown>
+          })
         },
         {
           name: 'Product', 
           schema: Schema.Struct({
             id: Schema.String,
             title: Schema.String
-          }) as Schema.Schema<unknown>
+          })
         }
-      ]
+      ] as const
       
       const context = createConversionContext()
       const result = await Effect.runPromise(
@@ -162,12 +165,12 @@ describe('AST Conversion Simple Tests', () => {
       
       // First conversion
       const result1 = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(schema as Schema.Schema<unknown>, context)
+        ASTConversion.schemaToGraphQLType(schema, context)
       )
       
       // Second conversion with same context should use cache
       const result2 = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(schema as Schema.Schema<unknown>, context)
+        ASTConversion.schemaToGraphQLType(schema, context)
       )
       
       expect(result1).toBe(result2)

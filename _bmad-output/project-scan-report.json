@@ -1,0 +1,121 @@
+{
+  "workflow_version": "1.2.0",
+  "timestamps": {
+    "started": "2025-12-19T07:28:27Z",
+    "last_updated": "2025-12-19T07:29:28Z",
+    "completed": "2025-12-19T07:29:28Z"
+  },
+  "mode": "initial_scan",
+  "scan_level": "deep",
+  "project_root": "/home/alexander/Projects/f2",
+  "output_folder": "/home/alexander/Projects/f2/_bmad-output",
+  "completed_steps": [
+    {
+      "step": "step_0.5",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:28:27Z",
+      "summary": "Loaded documentation requirements for 12 project types"
+    },
+    {
+      "step": "step_0.6",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:28:27Z",
+      "summary": "Selected Deep Scan mode"
+    }
+  ],
+  "current_step": "completed",
+  "findings": {
+    "project_classification": {
+      "repository_type": "monolith",
+      "parts_count": 1,
+      "primary_tech": "TypeScript",
+      "project_type_id": "library",
+      "parts": [
+        {
+          "part_id": "main",
+          "project_type_id": "library",
+          "display_name": "Federation Framework Library",
+          "root_path": "/home/alexander/Projects/f2"
+        }
+      ]
+    }
+  },
+  "outputs_generated": [
+    "project-scan-report.json",
+    "project-overview.md",
+    "source-tree-analysis.md",
+    "development-guide.md",
+    "index.md"
+  ],
+  "resume_instructions": "Starting from step 2 - documentation discovery",
+  "project_types": [
+    {
+      "part_id": "main",
+      "project_type_id": "library",
+      "display_name": "Federation Framework Library"
+    }
+  ],
+  "completed_steps": [
+    {
+      "step": "step_0.5",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:28:27Z",
+      "summary": "Loaded documentation requirements for 12 project types"
+    },
+    {
+      "step": "step_0.6",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:28:27Z",
+      "summary": "Selected Deep Scan mode"
+    },
+    {
+      "step": "step_1",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:28:27Z",
+      "summary": "Classified as monolith library (TypeScript)"
+    },
+    {
+      "step": "step_2",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "Found existing documentation: README.md, ARCHITECTURE.md, CONTRIBUTING.md, CHANGELOG.md, MIGRATION.md"
+    },
+    {
+      "step": "step_3",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "Tech stack: TypeScript 5.9+, Effect-TS 3.17+, GraphQL 16.11+"
+    },
+    {
+      "step": "step_4",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "Library type - minimal conditional analysis required"
+    },
+    {
+      "step": "step_5",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "Source tree documented with 5 critical directories"
+    },
+    {
+      "step": "step_6",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "Dev/deployment guides written"
+    },
+    {
+      "step": "step_9",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "All supporting docs written: project-overview.md, source-tree-analysis.md, development-guide.md"
+    },
+    {
+      "step": "step_10",
+      "status": "completed",
+      "timestamp": "2025-12-19T07:29:28Z",
+      "summary": "Master index generated"
+    }
+  ]
+}
+

@@ -26,13 +26,13 @@ describe("AST Conversion", () => {
       const outputContext = createConversionContext(false);
 
       const stringType = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(stringSchema as Schema.Schema<unknown>, outputContext),
+        ASTConversion.schemaToGraphQLType(stringSchema, outputContext),
       );
       const numberType = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(numberSchema as Schema.Schema<unknown>, outputContext),
+        ASTConversion.schemaToGraphQLType(numberSchema, outputContext),
       );
       const booleanType = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(booleanSchema as Schema.Schema<unknown>, outputContext),
+        ASTConversion.schemaToGraphQLType(booleanSchema, outputContext),
       );
 
       expect(stringType).toBe(GraphQLString);
@@ -45,7 +45,7 @@ describe("AST Conversion", () => {
       const outputContext = createConversionContext(false);
 
       const intType = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(intSchema as Schema.Schema<unknown>, outputContext),
+        ASTConversion.schemaToGraphQLType(intSchema, outputContext),
       );
 
       expect(intType).toBe(GraphQLInt);
@@ -63,7 +63,7 @@ describe("AST Conversion", () => {
       const outputContext = createConversionContext(false); // Output type
 
       const result = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(UserSchema as Schema.Schema<unknown>, outputContext),
+        ASTConversion.schemaToGraphQLType(UserSchema, outputContext),
       );
 
       expect(isOutputType(result)).toBe(true);
@@ -87,7 +87,7 @@ describe("AST Conversion", () => {
       const inputContext = createConversionContext(true); // Input type
 
       const result = await Effect.runPromise(
-        ASTConversion.schemaToGraphQLType(UserInputSchema as Schema.Schema<unknown>, inputContext),
+        ASTConversion.schemaToGraphQLType(UserInputSchema, inputContext),
       );
 
       expect(isInputType(result)).toBe(true);
@@ -132,7 +132,7 @@ describe("AST Conversion", () => {
 
       try {
         await Effect.runPromise(
-          ASTConversion.schemaToGraphQLType(complexSchema as Schema.Schema<unknown>, context),
+          ASTConversion.schemaToGraphQLType(complexSchema, context),
         );
         expect.unreachable("Should have thrown an error");
       } catch (error) {
@@ -144,20 +144,20 @@ describe("AST Conversion", () => {
 
   describe("Parallel Conversion", () => {
     test("should convert multiple schemas in parallel", async () => {
-      const schemas: ReadonlyArray<{ readonly name: string; readonly schema: Schema.Schema<unknown> }> = [
+      const schemas = [
         {
           name: "User",
-          schema: Schema.Struct({ id: Schema.String, name: Schema.String }) as Schema.Schema<unknown>,
+          schema: Schema.Struct({ id: Schema.String, name: Schema.String }),
         },
         {
           name: "Product",
-          schema: Schema.Struct({ id: Schema.String, price: Schema.Number }) as Schema.Schema<unknown>,
+          schema: Schema.Struct({ id: Schema.String, price: Schema.Number }),
         },
         {
           name: "Order",
-          schema: Schema.Struct({ id: Schema.String, total: Schema.Number }) as Schema.Schema<unknown>,
+          schema: Schema.Struct({ id: Schema.String, total: Schema.Number }),
         },
-      ];
+      ] as const;
 
       const context = createConversionContext(false);
 
